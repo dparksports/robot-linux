@@ -55,7 +55,7 @@ async function loadCameras() {
     }
 }
 
-document.getElementById("camera-select").addEventListener("change", async function() {
+document.getElementById("camera-select").addEventListener("change", async function () {
     const idx = parseInt(this.value);
     if (isNaN(idx)) return;
     try {
@@ -131,12 +131,23 @@ async function pollStatus() {
         updateStatus(data.status);
         document.getElementById("gdrive-status").textContent = data.gdrive_status;
 
-        if (data.is_recording && data.elapsed_sec !== undefined) {
-            const h = Math.floor(data.elapsed_sec / 3600);
-            const m = Math.floor((data.elapsed_sec % 3600) / 60);
-            const s = data.elapsed_sec % 60;
-            document.getElementById("elapsed-time").textContent =
-                `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+        if (data.is_recording) {
+            const btn = document.getElementById("btn-record");
+            if (!btn.classList.contains("recording")) {
+                // Sync button state — server is recording but UI doesn't show it
+                btn.classList.add("recording");
+                btn.innerHTML = '<span class="btn-icon">⏹</span> Stop Recording';
+                document.getElementById("recording-indicator").classList.remove("hidden");
+                document.getElementById("elapsed-time").classList.remove("hidden");
+                startStatusPoll();
+            }
+            if (data.elapsed_sec !== undefined) {
+                const h = Math.floor(data.elapsed_sec / 3600);
+                const m = Math.floor((data.elapsed_sec % 3600) / 60);
+                const s = data.elapsed_sec % 60;
+                document.getElementById("elapsed-time").textContent =
+                    `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+            }
         }
 
         if (!data.is_recording) {
