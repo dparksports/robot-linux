@@ -364,8 +364,8 @@ def _merge_media(video_path: str, audio_path: str, output_path: str):
 
     # Try GPU (NVENC) first, then fall back to CPU (libx264)
     encoders = [
-        ("h264_nvenc", ["-preset", "p4", "-rc", "vbr", "-cq", "23", "-g", "1", "-bf", "0"]),
-        ("libx264", ["-preset", "fast", "-crf", "23", "-g", "1"]),
+        ("h264_nvenc", ["-preset", "p4", "-rc", "vbr", "-cq", "28", "-g", "30", "-bf", "0"]),
+        ("libx264", ["-preset", "fast", "-crf", "28", "-g", "30"]),
     ]
 
     for enc_name, enc_args in encoders:
@@ -373,7 +373,8 @@ def _merge_media(video_path: str, audio_path: str, output_path: str):
             cmd = ["ffmpeg", "-y", "-i", video_path]
             if has_audio:
                 cmd += ["-i", audio_path]
-            cmd += ["-c:v", enc_name] + enc_args
+            # Output at 30 FPS — 1 FPS source plays as 30x time-lapse
+            cmd += ["-r", "30", "-c:v", enc_name] + enc_args
             if has_audio:
                 cmd += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
             else:
@@ -381,7 +382,7 @@ def _merge_media(video_path: str, audio_path: str, output_path: str):
             cmd += ["-movflags", "+faststart", output_path]
 
             print(f"[Merge] Trying {enc_name}: {' '.join(cmd)}")
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
             if result.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
                 size_mb = os.path.getsize(output_path) / 1024 / 1024
                 print(f"[Merge] Success with {enc_name} ({size_mb:.1f} MB)")
