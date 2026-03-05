@@ -250,11 +250,15 @@ def start_recording():
 
         event_log_service.initialize(recording_state["final_video_path"])
 
-        # Start audio
-        audio_service.start_recording(
-            recording_state["temp_audio_path"],
-            level_callback=_on_audio_level,
-        )
+        # Start audio (non-fatal — recording proceeds without audio if it fails)
+        try:
+            audio_service.start_recording(
+                recording_state["temp_audio_path"],
+                level_callback=_on_audio_level,
+            )
+        except Exception as audio_ex:
+            print(f"[Audio] Could not start audio recording: {audio_ex}")
+            recording_state["temp_audio_path"] = ""  # Signal: no audio
 
         video_writer = None
         last_frame_write_time = 0.0
@@ -346,33 +350,51 @@ def _load_detection_model():
 
 
 def _merge_media(video_path: str, audio_path: str, output_path: str):
-    """Merge video + audio using ffmpeg."""
+    """Re-encode 1 FPS time-lapse video to H.264 (browser-compatible).
+
+    Tries NVIDIA NVENC GPU encoder first for speed, falls back to libx264 CPU.
+    """
     import subprocess
 
-    if not os.path.exists(video_path) or not os.path.exists(audio_path):
-        # Just copy video if audio is missing
-        if os.path.exists(video_path):
-            import shutil
-            shutil.copy2(video_path, output_path)
+    if not os.path.exists(video_path):
+        print("[Merge] No video file to process")
         return
 
-    try:
-        cmd = [
-            "ffmpeg", "-y",
-            "-i", video_path,
-            "-i", audio_path,
-            "-c:v", "copy", "-c:a", "aac",
-            "-shortest", output_path,
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if result.returncode != 0:
-            print(f"[Merge] ffmpeg error: {result.stderr[-200:]}")
-            import shutil
-            shutil.copy2(video_path, output_path)
-    except Exception as ex:
-        print(f"[Merge] Error: {ex}")
-        import shutil
-        shutil.copy2(video_path, output_path)
+    has_audio = audio_path and os.path.exists(audio_path)
+
+    # Try GPU (NVENC) first, then fall back to CPU (libx264)
+    encoders = [
+        ("h264_nvenc", ["-preset", "p4", "-rc", "vbr", "-cq", "23", "-g", "1", "-bf", "0"]),
+        ("libx264", ["-preset", "fast", "-crf", "23", "-g", "1"]),
+    ]
+
+    for enc_name, enc_args in encoders:
+        try:
+            cmd = ["ffmpeg", "-y", "-i", video_path]
+            if has_audio:
+                cmd += ["-i", audio_path]
+            cmd += ["-c:v", enc_name] + enc_args
+            if has_audio:
+                cmd += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
+            else:
+                cmd += ["-an"]
+            cmd += ["-movflags", "+faststart", output_path]
+
+            print(f"[Merge] Trying {enc_name}: {' '.join(cmd)}")
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            if result.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+                size_mb = os.path.getsize(output_path) / 1024 / 1024
+                print(f"[Merge] Success with {enc_name} ({size_mb:.1f} MB)")
+                return
+            else:
+                print(f"[Merge] {enc_name} failed: {result.stderr[-300:]}")
+        except Exception as ex:
+            print(f"[Merge] {enc_name} error: {ex}")
+
+    # Last resort: raw copy (mpeg4 codec, won't play in all browsers)
+    print("[Merge] All encoders failed, copying raw file")
+    import shutil
+    shutil.copy2(video_path, output_path)
 
 
 # ── Routes: Review ───────────────────────────────────────────────────
