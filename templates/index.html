@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TimeLapseCam — Linux Edition</title>
+    <meta name="description" content="AI-powered time-lapse security camera with YOLOv8 detection and Whisper transcription">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <!-- Header -->
+    <header class="app-header">
+        <div class="header-left">
+            <span class="logo">📷</span>
+            <h1>TimeLapseCam</h1>
+            <span class="badge">Linux</span>
+        </div>
+        <div class="header-right">
+            <span id="clock" class="clock"></span>
+        </div>
+    </header>
+
+    <!-- Tab Navigation -->
+    <nav class="tab-nav">
+        <button class="tab-btn active" data-tab="capture">
+            <span class="tab-icon">🎬</span> Capture
+        </button>
+        <button class="tab-btn" data-tab="review">
+            <span class="tab-icon">📂</span> Review
+        </button>
+        <button class="tab-btn" data-tab="settings">
+            <span class="tab-icon">⚙️</span> Settings
+        </button>
+    </nav>
+
+    <!-- ═══════════════════ CAPTURE TAB ═══════════════════ -->
+    <div id="tab-capture" class="tab-content active">
+        <div class="capture-layout">
+            <!-- Live Preview -->
+            <div class="preview-container">
+                <div class="preview-header">
+                    <h2>Live Preview</h2>
+                    <div class="camera-selector">
+                        <select id="camera-select">
+                            <option value="">Detecting cameras...</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="preview-frame">
+                    <img id="preview-img" src="/video_feed" alt="Camera Preview">
+                    <div id="recording-indicator" class="recording-indicator hidden">
+                        <span class="rec-dot"></span> REC
+                    </div>
+                </div>
+                <div class="preview-controls">
+                    <button id="btn-record" class="btn btn-primary btn-lg" onclick="toggleRecording()">
+                        <span class="btn-icon">⏺</span> Start Recording
+                    </button>
+                </div>
+            </div>
+
+            <!-- Status Panel -->
+            <div class="status-panel">
+                <div class="status-card">
+                    <h3>Status</h3>
+                    <div id="status-message" class="status-value">Ready</div>
+                    <div id="elapsed-time" class="status-elapsed hidden">00:00:00</div>
+                </div>
+                <div class="status-card">
+                    <h3>Cloud Backup</h3>
+                    <div id="gdrive-status" class="status-value">Checking...</div>
+                </div>
+                <div class="status-card">
+                    <h3>Recent Events</h3>
+                    <div id="recent-events" class="event-list">
+                        <div class="empty-state">No events yet</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════ REVIEW TAB ═══════════════════ -->
+    <div id="tab-review" class="tab-content">
+        <div class="review-layout">
+            <!-- Recordings List -->
+            <div class="recordings-panel">
+                <div class="panel-header">
+                    <h2>Recordings</h2>
+                    <div class="panel-actions">
+                        <button class="btn btn-sm" onclick="refreshRecordings()">🔄 Refresh</button>
+                        <label class="btn btn-sm btn-accent import-btn">
+                            📥 Import
+                            <input type="file" id="import-input" multiple accept=".mp4,.avi,.mkv,.mov,.webm,.wav" hidden onchange="importFiles(this)">
+                        </label>
+                    </div>
+                </div>
+                <div id="recordings-list" class="file-list">
+                    <div class="empty-state">Loading...</div>
+                </div>
+            </div>
+
+            <!-- Player & Details -->
+            <div class="player-panel">
+                <div id="player-container" class="player-container hidden">
+                    <video id="video-player" controls></video>
+                </div>
+                <div id="player-placeholder" class="player-placeholder">
+                    <span>Select a recording to play</span>
+                </div>
+
+                <!-- Events -->
+                <div class="events-section">
+                    <div class="section-header">
+                        <h3>Events</h3>
+                        <button id="btn-analyze" class="btn btn-sm" onclick="analyzeRecording()" disabled>🔍 Detect Objects</button>
+                    </div>
+                    <div id="events-list" class="event-list">
+                        <div class="empty-state">No events</div>
+                    </div>
+                </div>
+
+                <!-- Transcription -->
+                <div class="transcription-section">
+                    <div class="section-header">
+                        <h3>Transcription</h3>
+                        <div class="transcription-controls">
+                            <select id="whisper-model">
+                                <option value="tiny">tiny</option>
+                                <option value="base" selected>base</option>
+                                <option value="small">small</option>
+                                <option value="medium">medium</option>
+                                <option value="large-v2">large-v2</option>
+                            </select>
+                            <button id="btn-transcribe" class="btn btn-sm btn-accent" onclick="transcribeRecording()" disabled>🎤 Transcribe</button>
+                        </div>
+                    </div>
+                    <div id="transcription-status" class="transcription-status hidden"></div>
+                    <div id="transcript-list" class="transcript-list hidden"></div>
+                    <div id="transcript-content" class="transcript-content">
+                        <div class="empty-state">No transcript</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════ SETTINGS TAB ═══════════════════ -->
+    <div id="tab-settings" class="tab-content">
+        <div class="settings-layout">
+            <div class="settings-group">
+                <h2>Recording</h2>
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <label>Live Preview</label>
+                        <span class="setting-desc">Show camera feed while idle</span>
+                    </div>
+                    <label class="toggle">
+                        <input type="checkbox" id="set-preview" checked onchange="saveSetting('PreviewEnabled', this.checked)">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <label>Delayed Start</label>
+                        <span class="setting-desc">Wait before recording begins</span>
+                    </div>
+                    <div class="setting-control">
+                        <input type="range" id="set-delay" min="0" max="60" value="10" oninput="updateDelay(this.value)">
+                        <span id="delay-value" class="range-value">10 min</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-group">
+                <h2>AI & Transcription</h2>
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <label>Whisper Model</label>
+                        <span class="setting-desc">Larger models are more accurate but slower</span>
+                    </div>
+                    <select id="set-whisper-model" onchange="saveSetting('WhisperModel', this.value)">
+                        <option value="tiny">tiny (fast)</option>
+                        <option value="base" selected>base</option>
+                        <option value="small">small</option>
+                        <option value="medium">medium</option>
+                        <option value="large-v2">large-v2 (best)</option>
+                    </select>
+                </div>
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <label>Debug Log</label>
+                        <span class="setting-desc">Show detailed transcription logs</span>
+                    </div>
+                    <label class="toggle">
+                        <input type="checkbox" id="set-debuglog" onchange="saveSetting('ShowTranscriptDebugLog', this.checked)">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="settings-group">
+                <h2>Dependencies</h2>
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <label>ffmpeg</label>
+                        <span id="ffmpeg-status" class="setting-desc">Checking...</span>
+                    </div>
+                    <button class="btn btn-sm" onclick="installDep('ffmpeg')">Check</button>
+                </div>
+                <div class="setting-row">
+                    <div class="setting-info">
+                        <label>Google Drive (rclone)</label>
+                        <span id="rclone-status" class="setting-desc">Checking...</span>
+                    </div>
+                    <button class="btn btn-sm" onclick="showRcloneSetup()">Setup Guide</button>
+                </div>
+            </div>
+
+            <!-- rclone setup modal -->
+            <div id="rclone-guide" class="info-card hidden">
+                <h3>☁️ Google Drive Setup via rclone</h3>
+                <ol>
+                    <li>Install rclone: <code>sudo apt install rclone</code></li>
+                    <li>Configure: <code>rclone config</code></li>
+                    <li>Choose <b>New remote</b> → name it <code>gdrive</code></li>
+                    <li>Select <b>Google Drive</b> as the storage type</li>
+                    <li>Follow the OAuth flow in your browser</li>
+                    <li>Done! TimeLapseCam will auto-upload security frames</li>
+                </ol>
+                <p class="info-note">🔒 On intrusion detection, the app revokes the OAuth token to protect cloud evidence.</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
