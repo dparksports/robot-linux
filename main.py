@@ -27,16 +27,9 @@ app = Flask(__name__,
             static_folder="static",
             template_folder="templates")
 
-# Prefer the 500GB drive if mounted, otherwise fallback to Documents
-DRIVE_MOUNT = "/media/m27/data"
-if not os.path.exists(DRIVE_MOUNT):
-    # Fallback to UUID if label hasn't been updated yet
-    DRIVE_MOUNT = "/media/m27/f6bcf0b5-4c87-482e-8109-b0dc37ada562"
-
-if os.path.exists(DRIVE_MOUNT):
-    DOCUMENTS_DIR = os.path.join(DRIVE_MOUNT, "TimeLapseCam")
-else:
-    DOCUMENTS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "TimeLapseCam")
+# 500GB drive is out of commission — save directly to ~/Videos/TimeLapseCam
+# (Update DRIVE_MOUNT and re-enable the block below once the drive is repaired)
+DOCUMENTS_DIR = os.path.join(os.path.expanduser("~"), "Videos", "TimeLapseCam")
 
 os.makedirs(DOCUMENTS_DIR, exist_ok=True)
 
