@@ -28,6 +28,12 @@ class AudioService:
         self._is_recording = False
         self._thread: Optional[threading.Thread] = None
         self._level_callback: Optional[Callable[[float], None]] = None
+        self._on_chunk_rotated: Optional[Callable[[str], None]] = None
+        self._output_path_base = ""
+        self._chunk_index = 1
+        self._bytes_written = 0
+        # 1.5 GB = ~4.96 hours of 44.1kHz 16-bit mono audio (well below 4GB WAV limit)
+        self._MAX_BYTES = int(1.5 * 1024 * 1024 * 1024)
 
     @staticmethod
     def get_input_devices() -> List[str]:
@@ -45,9 +51,10 @@ class AudioService:
 
     def start_recording(
         self,
-        output_path: str,
+        output_path_base: str,
         device_name: Optional[str] = None,
         level_callback: Optional[Callable[[float], None]] = None,
+        on_chunk_rotated: Optional[Callable[[str], None]] = None,
     ):
         """Start recording audio to a WAV file."""
         if pyaudio is None:
@@ -57,6 +64,10 @@ class AudioService:
             self.stop_recording()
 
         self._level_callback = level_callback
+        self._on_chunk_rotated = on_chunk_rotated
+        self._output_path_base = output_path_base
+        self._chunk_index = 1
+        self._bytes_written = 0
         self._pa = pyaudio.PyAudio()
 
         # Find device index
@@ -69,15 +80,12 @@ class AudioService:
                     break
 
         # Ensure output directory exists
-        out_dir = os.path.dirname(output_path)
+        out_dir = os.path.dirname(output_path_base)
         if out_dir:
             os.makedirs(out_dir, exist_ok=True)
 
-        # Open WAV writer
-        self._writer = wave.open(output_path, "wb")
-        self._writer.setnchannels(self.CHANNELS)
-        self._writer.setsampwidth(self.FORMAT_WIDTH)
-        self._writer.setframerate(self.RATE)
+        # Open initial WAV writer
+        self._open_new_writer()
 
         # Open audio stream
         fmt = pyaudio.paInt16
@@ -96,6 +104,33 @@ class AudioService:
         self._thread = threading.Thread(target=self._record_loop, daemon=True)
         self._thread.start()
 
+    def _open_new_writer(self):
+        """Close current wave file and open a new chunk."""
+        if self._writer:
+            try:
+                self._writer.close()
+            except Exception:
+                pass
+
+        base, ext = os.path.splitext(self._output_path_base)
+        chunk_path = f"{base}_part{self._chunk_index:03d}{ext}"
+        
+        self._writer = wave.open(chunk_path, "wb")
+        self._writer.setnchannels(self.CHANNELS)
+        self._writer.setsampwidth(self.FORMAT_WIDTH)
+        self._writer.setframerate(self.RATE)
+        self._bytes_written = 0
+
+        print(f"[Audio] Started chunk {self._chunk_index}: {os.path.basename(chunk_path)}")
+        
+        if self._on_chunk_rotated:
+            try:
+                self._on_chunk_rotated(chunk_path)
+            except Exception as ex:
+                print(f"[Audio] Notification callback error: {ex}")
+                
+        self._chunk_index += 1
+
     def _record_loop(self):
         """Background thread: read audio chunks, write to WAV, compute level."""
         while self._is_recording:
@@ -103,6 +138,11 @@ class AudioService:
                 data = self._stream.read(self.CHUNK, exception_on_overflow=False)
                 if self._writer:
                     self._writer.writeframes(data)
+                    self._bytes_written += len(data)
+
+                    # Seamlessly rotate chunks if we exceed rotation limits
+                    if self._bytes_written >= self._MAX_BYTES:
+                        self._open_new_writer()
 
                 # Compute peak audio level (0.0 to 1.0)
                 if self._level_callback:

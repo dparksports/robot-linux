@@ -32,3 +32,4 @@ settings.json
 # Temp
 *.tmp
 *.log
+rf-detr-base.pth

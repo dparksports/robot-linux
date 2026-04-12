@@ -120,14 +120,40 @@ class CameraService:
             self._thread = None
 
     def _capture_loop(self):
-        """Background thread: read frames and invoke callback."""
+        """Background thread: read frames and invoke callback.
+
+        Includes automatic reconnection if the camera feed is lost
+        (e.g. USB hub EMI disconnect). After ~10 sec of failed reads,
+        releases and re-opens the camera device.
+        """
+        consecutive_failures = 0
+        reconnect_attempts = 0
+        MAX_FAILURES_BEFORE_RECONNECT = 300  # ~10 sec at 30fps
+
         while self._running:
             with self._lock:
                 if self._capture is None or not self._capture.isOpened():
+                    # Camera gone — try to reconnect if we know the device
+                    if self._current_device_index >= 0:
+                        print(f"[Camera] Device closed, attempting reconnect...")
+                        try:
+                            self._capture = cv2.VideoCapture(self._current_device_index)
+                            if self._capture.isOpened():
+                                self._capture.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                                self._capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                                print(f"[Camera] Reconnected to device {self._current_device_index}")
+                                reconnect_attempts = 0
+                                consecutive_failures = 0
+                                continue
+                        except Exception as ex:
+                            print(f"[Camera] Reconnect error: {ex}")
                     break
+
                 ret, frame = self._capture.read()
 
             if ret and frame is not None:
+                consecutive_failures = 0
+                reconnect_attempts = 0
                 self._latest_frame = frame
                 if self._frame_callback:
                     try:
@@ -135,7 +161,30 @@ class CameraService:
                     except Exception as ex:
                         print(f"[Camera] Callback error: {ex}")
             else:
-                time.sleep(0.01)
+                consecutive_failures += 1
+                if consecutive_failures >= MAX_FAILURES_BEFORE_RECONNECT:
+                    reconnect_attempts += 1
+                    backoff = min(2 ** reconnect_attempts, 30)
+                    print(f"[Camera] Lost camera feed ({consecutive_failures} failures), "
+                          f"reconnect attempt {reconnect_attempts} in {backoff}s...")
+                    with self._lock:
+                        if self._capture:
+                            self._capture.release()
+                        time.sleep(backoff)
+                        try:
+                            self._capture = cv2.VideoCapture(self._current_device_index)
+                            if self._capture.isOpened():
+                                self._capture.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                                self._capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                                print(f"[Camera] Reconnected successfully")
+                                consecutive_failures = 0
+                            else:
+                                print(f"[Camera] Reconnect failed, will retry")
+                        except Exception as ex:
+                            print(f"[Camera] Reconnect error: {ex}")
+                            consecutive_failures = 0  # Reset to retry after backoff
+                else:
+                    time.sleep(0.01)
 
             # Target ~30 fps capture
             time.sleep(0.033)
