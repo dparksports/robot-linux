@@ -119,8 +119,8 @@ robot-linux/
 └── README.md
 ```
 
-## License
+---
 
-Copyright 2026 dparksports
-
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details.
+Copyright © 2026 Dan Park.
+Released under the [Apache License 2.0](LICENSE).
+Made with ❤️ in California.
